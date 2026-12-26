@@ -1,22 +1,28 @@
-"""Counts resume uploads. Stores only a number and timestamps, never resume content."""
-import sqlite3
-from contextlib import closing
-
-DB = "uploads.db"
+"""Keeps a permanent upload record in Supabase. No resume content is stored."""
+import requests
+import streamlit as st
 
 
-def _connect():
-    db = sqlite3.connect(DB, timeout=10)
-    db.execute("CREATE TABLE IF NOT EXISTS uploads "
-               "(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP)")
-    return db
+def _call(method, **headers):
+    url = st.secrets["SUPABASE_URL"].rstrip("/") + "/rest/v1/uploads?select=id"
+    headers["apikey"] = st.secrets["SUPABASE_KEY"]
+    r = requests.request(method, url, headers=headers, timeout=10,
+                         json={} if method == "POST" else None)
+    r.raise_for_status()
+    return r
 
 
 def add_upload():
-    with closing(_connect()) as db, db:
-        db.execute("INSERT INTO uploads DEFAULT VALUES")
+    try:
+        _call("POST")
+    except Exception as e:          # tracking must never break the app
+        print("Upload tracking failed:", e)
 
 
 def total_uploads():
-    with closing(_connect()) as db:
-        return db.execute("SELECT COUNT(*) FROM uploads").fetchone()[0]
+    try:
+        r = _call("GET", Prefer="count=exact", Range="0-0")
+        return int(r.headers["Content-Range"].split("/")[1])
+    except Exception as e:
+        print("Upload count failed:", e)
+        return "N/A"
